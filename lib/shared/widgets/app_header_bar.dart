@@ -18,6 +18,9 @@ class AppHeaderBar extends StatelessWidget {
   final Widget? iconRight1;
   final Widget? iconRight2;
 
+  /// 뒤로가기 터치 영역 여백 (24 + 10*2 = 44)
+  static const double _hitPadding = 10;
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -35,20 +38,32 @@ class AppHeaderBar extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          if (iconLeft != null || onBack != null)
+          if (iconLeft != null)
+            Positioned(left: AppSpacing.spacing4, child: iconLeft!)
+          else if (onBack != null)
+            // 아이콘은 24px 그대로(왼쪽 16), 누르는 영역만 44x44 로 넓힘
             Positioned(
-              left: AppSpacing.spacing4,
-              child:
-                  iconLeft ??
-                  GestureDetector(
-                    onTap: onBack,
-                    behavior: HitTestBehavior.opaque,
-                    child: const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: AppChevronLeft(),
+              left: AppSpacing.spacing4 - _hitPadding,
+              child: Semantics(
+                button: true,
+                label: '뒤로가기',
+                child: GestureDetector(
+                  key: const ValueKey('header-back'),
+                  onTap: onBack,
+                  behavior: HitTestBehavior.opaque,
+                  child: const SizedBox(
+                    width: 24 + _hitPadding * 2,
+                    height: 24 + _hitPadding * 2,
+                    child: Center(
+                      child: SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: AppChevronLeft(),
+                      ),
                     ),
                   ),
+                ),
+              ),
             ),
           SizedBox(
             width: 200,

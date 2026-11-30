@@ -7,6 +7,7 @@ import 'package:glucomi/features/meal/meal_models.dart';
 import 'package:glucomi/shared/widgets/app_confirm_dialog.dart';
 import 'package:glucomi/shared/widgets/app_header_bar.dart';
 import 'package:glucomi/shared/widgets/app_toast.dart';
+import 'package:glucomi/shared/widgets/bottom_action_bar.dart';
 
 /// 혈당 반응 화면에 보여줄 식사 한 끼
 class GlycemicMeal {
@@ -156,42 +157,16 @@ class GlycemicScreen extends StatelessWidget {
 
     return Scaffold(
       backgroundColor: AppColors.neutralsSurface,
+      // COM-07 (삭제하기 156x48 / 수정하기 156x48, r8, 간격 16) — 다른 기록 화면과 같은 하단 바
       bottomNavigationBar: SafeArea(
         top: false,
-        child: Container(
-          height: 80,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.spacing4),
-          color: AppColors.neutralsBackground,
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  key: const ValueKey('glycemic-delete'),
-                  onPressed: () => _delete(context),
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    foregroundColor: AppColors.foregroundPrimary,
-                    side: const BorderSide(color: AppColors.borderStrong),
-                  ),
-                  child: const Text('삭제하기'),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.spacing3),
-              Expanded(
-                child: FilledButton(
-                  key: const ValueKey('glycemic-edit'),
-                  onPressed:
-                      onEdit ??
-                      () => showAppToast(context, '식사 기록 수정은 준비 중입니다.'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(48),
-                    backgroundColor: AppColors.accentsBrand,
-                  ),
-                  child: const Text('수정하기'),
-                ),
-              ),
-            ],
-          ),
+        child: BottomActionBar(
+          key: const ValueKey('glycemic-actions'),
+          secondaryLabel: '삭제하기',
+          onSecondaryPressed: () => _delete(context),
+          label: '수정하기',
+          onPressed:
+              onEdit ?? () => showAppToast(context, '식사 기록 수정은 준비 중입니다.'),
         ),
       ),
       body: SafeArea(

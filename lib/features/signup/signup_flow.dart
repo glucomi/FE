@@ -128,13 +128,15 @@ class SignupFlow extends StatelessWidget {
         final navigator = Navigator.of(context);
         // 실패하면 약관 화면이 가입 실패 안내를 띄움
         if (_online) await _api.agree(consent);
-        navigator.push(
+        // 가입 완료 후엔 정식 회원 → 약관 화면으로 돌아가지 못하게 교체
+        // (큐레이션 1단계는 뒤로가기 없음, 부분 진입 미허용)
+        navigator.pushAndRemoveUntil(
           PageRouteBuilder<void>(
-            // Figma 기준 큐레이션 1단계는 뒤로가기 없음
             pageBuilder: (_, _, _) => _curation(navigator),
             transitionDuration: Duration.zero,
             reverseTransitionDuration: Duration.zero,
           ),
+          (_) => false,
         );
       },
     );

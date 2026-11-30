@@ -259,6 +259,7 @@ class _HomeLoaderState extends State<HomeLoader> {
           data: _data,
           onRefresh: _refresh,
           onSelectDate: _load,
+          today: DateTime.now(),
           onConnectSensor: _connectSensor,
           onRecordsChanged: () => _load(_date),
           mealRepository: _mealRepository,

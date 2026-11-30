@@ -149,9 +149,8 @@ class _SignupScreenState extends State<SignupScreen> {
           ),
           child: Column(
             children: [
-              AppHeaderBar(
-                onBack: widget.onBack ?? () => Navigator.of(context).maybePop(),
-              ),
+              // 약관 동의는 첫 화면이라 돌아갈 곳이 없음 → 뒤로가기는 onBack 이 있을 때만
+              AppHeaderBar(onBack: widget.onBack),
               Expanded(
                 child: SingleChildScrollView(
                   child: Column(
@@ -216,7 +215,8 @@ class _SignupScreenState extends State<SignupScreen> {
               ),
               BottomActionBar(
                 key: const ValueKey('signup-next'),
-                label: '다음',
+                // MO-SIGNUP-010 ④ '동의' 버튼 (정책서 우선)
+                label: '동의',
                 onPressed: _ready && !_submitting ? _submit : null,
               ),
             ],

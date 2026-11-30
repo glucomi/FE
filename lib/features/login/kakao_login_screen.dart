@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:glucomi/core/api/api_exception.dart';
 import 'package:glucomi/features/login/kakao_oauth_flow.dart';
-import 'package:glucomi/shared/widgets/app_toast.dart';
 
 /// MO-LOGIN-010 · Figma node 2878:19195.
 /// A genuine OAuth flow, not a simulated successful sign-in.
@@ -32,17 +30,9 @@ class _KakaoLoginScreenState extends State<KakaoLoginScreen> {
     setState(() => _loading = true);
     try {
       await work();
-    } on KakaoLoginCancelled {
-      // Policy: a cancelled login stays here without any toast.
     } catch (e) {
-      if (mounted) {
-        final message = e is ApiException
-            ? e.message
-            : e is StateError
-            ? e.message
-            : '카카오 로그인을 완료하지 못했어요.';
-        showAppToast(context, message.toString(), type: AppToastType.error);
-      }
+      // MO-LOGIN-010: 인증 실패 / 취소 → 무처리 후 본 화면 잔류 (토스트 없음)
+      debugPrint('카카오 로그인 실패: $e');
     } finally {
       if (mounted) setState(() => _loading = false);
     }

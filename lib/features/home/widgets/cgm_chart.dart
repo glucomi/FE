@@ -13,6 +13,8 @@ import 'package:glucomi/features/home/home_models.dart';
 /// - 두 손가락 핀치: 확대/축소 (1~6시간)
 /// - 탭: 가장 가까운 혈당값 선택 → 말풍선 표시
 /// - 이동/확대 중에는 선택 해제
+/// - 기록 아이콘 탭: [onTapRecord] (오늘의 기록에서 해당 항목으로 이동)
+/// - 말풍선 '+' 탭: [onAddRecordAt] (그 시각으로 멀티탭 열기)
 class CgmChart extends StatefulWidget {
   const CgmChart({
     super.key,
@@ -22,9 +24,17 @@ class CgmChart extends StatefulWidget {
     this.targetMax = 140,
     this.now,
     this.onInteractionChanged,
+    this.onTapRecord,
+    this.onAddRecordAt,
   });
 
   final List<CgmPoint> points;
+
+  /// 그래프 위 기록 아이콘을 탭했을 때 (MO-HOME-010 13번)
+  final ValueChanged<DailyRecord>? onTapRecord;
+
+  /// 말풍선 '+' 를 탭했을 때 — 선택한 지점의 시각 (MO-HOME-010 13번 툴팁 [2])
+  final ValueChanged<DateTime>? onAddRecordAt;
 
   /// 그래프를 손가락으로 누르고 있는 동안 true
   /// (홈 스크롤이 그래프 드래그/핀치를 가로채지 않도록 부모에서 스크롤을 잠금)
@@ -140,6 +150,82 @@ class _CgmChartState extends State<CgmChart> {
     setState(() => _selectedIndex = closest);
   }
 
+  /// 탭 위치에 따라 말풍선 '+' → 기록 아이콘 → 혈당값 선택 순으로 처리
+  /// (그래프 제스처가 먼저 이겨서 자식 위젯은 탭을 못 받음)
+  void _onTap(Offset position, Size size) {
+    final geometry = _geometry(size);
+    final selected = _selectedIndex;
+    if (selected != null &&
+        widget.onAddRecordAt != null &&
+        geometry.contains(widget.points[selected].time)) {
+      final point = widget.points[selected];
+      final rect = _Tooltip.addButtonRect(
+        _Tooltip.originFor(
+          Offset(
+            geometry.xForTime(point.time),
+            _ChartGeometry.yForValue(point.value),
+          ),
+          size.width,
+        ),
+      );
+      if (rect.inflate(8).contains(position)) {
+        widget.onAddRecordAt!(point.time);
+        return;
+      }
+    }
+    if (widget.onTapRecord != null) {
+      for (final marker in _markers(geometry).reversed) {
+        if (marker.rect.inflate(6).contains(position)) {
+          widget.onTapRecord!(marker.record);
+          return;
+        }
+      }
+    }
+    _select(position, size);
+  }
+
+  /// 기록 시각에 CGM 값이 있으면 곡선 위, 없으면 x축 위에 아이콘을 둠
+  List<({DailyRecord record, Rect rect})> _markers(_ChartGeometry geometry) {
+    final result = <({DailyRecord record, Rect rect})>[];
+    for (final record in widget.records) {
+      if (!geometry.contains(record.time)) continue;
+      final value = _valueNear(record.time);
+      final y = value == null
+          ? CgmChart.plotBottom
+          : _ChartGeometry.yForValue(value);
+      result.add((
+        record: record,
+        rect: Rect.fromCenter(
+          center: Offset(geometry.xForTime(record.time), y),
+          width: 24,
+          height: 24,
+        ),
+      ));
+    }
+    return result;
+  }
+
+  /// 앞뒤 측정값이 이 간격보다 멀면 그 시각엔 CGM 값이 없다고 봄 (결측 구간)
+  static const Duration _gapThreshold = Duration(minutes: 15);
+
+  double? _valueNear(DateTime time) {
+    final points = widget.points;
+    if (points.isEmpty) return null;
+    if (time.isBefore(points.first.time) || time.isAfter(points.last.time)) {
+      return null;
+    }
+    for (var i = 0; i < points.length; i++) {
+      if (points[i].time.isAtSameMomentAs(time)) return points[i].value;
+      if (points[i].time.isAfter(time)) {
+        final a = points[i - 1];
+        final b = points[i];
+        if (b.time.difference(a.time) > _gapThreshold) return null;
+        return _valueAt(time);
+      }
+    }
+    return null;
+  }
+
   // 손가락 하나로 거의 움직이지 않고 뗐으면 탭으로 처리
   Offset? _tapPosition;
   double _tapTravel = 0;
@@ -150,7 +236,7 @@ class _CgmChartState extends State<CgmChart> {
     if (details.pointerCount > 0 || _activePointers > 1) return;
     final position = _tapPosition;
     if (position != null && !_multiTouchSeen && _tapTravel < kTouchSlop) {
-      _select(position, size);
+      _onTap(position, size);
     }
     _pinching = false;
   }
@@ -308,16 +394,13 @@ class _CgmChartState extends State<CgmChart> {
                       top: 56,
                       child: _EmptyMessage(),
                     ),
-                  if (widget.points.isNotEmpty)
-                    for (final record in widget.records)
-                      if (geometry.contains(record.time) &&
-                          !record.time.isAfter(widget.points.last.time))
-                        Positioned(
-                          left: geometry.xForTime(record.time) - 12,
-                          top: _ChartGeometry.yForValue(_valueAt(record.time)) -
-                              12,
-                          child: IgnorePointer(child: _RecordMarker(record.type)),
-                        ),
+                  for (final marker in _markers(geometry))
+                    Positioned.fromRect(
+                      rect: marker.rect,
+                      child: IgnorePointer(
+                        child: _RecordMarker(marker.record.type),
+                      ),
+                    ),
                   if (selected != null &&
                       geometry.contains(widget.points[selected].time))
                     _Tooltip(
@@ -671,8 +754,30 @@ class _Tooltip extends StatelessWidget {
   final Offset anchor;
   final double chartWidth;
 
-  static const double _width = 122;
+  // MO-HOME-010 13번 툴팁 인터랙션: 폭 108
+  static const double _width = 108;
   static const double _height = 58;
+
+  /// press 지점에 말풍선 왼쪽 위 모서리를 붙여 오른쪽·아래로 펼침.
+  /// 오른쪽 공간이 폭보다 모자라면 오른쪽 위 모서리 기준(왼쪽으로 펼침),
+  /// 아래 공간이 모자라면 그래프 프레임 안으로 올림
+  static Offset originFor(Offset anchor, double chartWidth) {
+    var left = anchor.dx;
+    if (left + _width > chartWidth) left = anchor.dx - _width;
+    left = left.clamp(0.0, math.max(0.0, chartWidth - _width)).toDouble();
+    final top = anchor.dy
+        .clamp(0.0, CgmChart.height - _height)
+        .toDouble();
+    return Offset(left, top);
+  }
+
+  /// 말풍선 오른쪽 아래 '+' 버튼 영역 (그래프 좌표)
+  static Rect addButtonRect(Offset origin) => Rect.fromLTWH(
+    origin.dx + _width - 7 - 20,
+    origin.dy + _height - 7 - 20,
+    20,
+    20,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -686,12 +791,7 @@ class _Tooltip extends StatelessWidget {
       }
     }
 
-    final left = (anchor.dx - _width / 2).clamp(
-      CgmChart.plotLeft,
-      math.max(CgmChart.plotLeft, chartWidth - _width),
-    );
-    var top = anchor.dy - _height - 14;
-    if (top < 4) top = anchor.dy + 14;
+    final origin = originFor(anchor, chartWidth);
 
     final hour = point.time.hour;
     final displayHour = hour == 0 ? 12 : (hour > 12 ? hour - 12 : hour);
@@ -700,8 +800,8 @@ class _Tooltip extends StatelessWidget {
         '${point.time.minute.toString().padLeft(2, '0')}';
 
     return Positioned(
-      left: left.toDouble(),
-      top: top,
+      left: origin.dx,
+      top: origin.dy,
       child: IgnorePointer(
         child: Container(
           width: _width,
@@ -716,7 +816,11 @@ class _Tooltip extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
@@ -742,6 +846,7 @@ class _Tooltip extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
                   ),
                   const Spacer(),
                   Text(

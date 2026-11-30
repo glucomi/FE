@@ -56,9 +56,11 @@ class _MyPageScreenState extends State<MyPageScreen> {
 
   void _onChanged() {
     final data = widget.repository.data;
-    if (data != null && mounted) setState(() {
-      _future = Future.value(data);
-    });
+    if (data != null && mounted) {
+      setState(() {
+        _future = Future.value(data);
+      });
+    }
   }
 
   void _retry() {

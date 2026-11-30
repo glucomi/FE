@@ -12,11 +12,19 @@ class DailyRecordList extends StatelessWidget {
     required this.records,
     this.onTapDailyCard,
     this.onTapRecord,
+    this.keyFor,
+    this.focused,
   });
 
   final List<DailyRecord> records;
   final VoidCallback? onTapDailyCard;
   final ValueChanged<DailyRecord>? onTapRecord;
+
+  /// 기록 카드마다 붙일 키 (그래프 아이콘 탭 시 해당 카드로 스크롤)
+  final Key? Function(DailyRecord record)? keyFor;
+
+  /// 그래프 아이콘으로 찾아온 카드 (잠깐 테두리 강조)
+  final DailyRecord? focused;
 
   @override
   Widget build(BuildContext context) {
@@ -82,9 +90,24 @@ class DailyRecordList extends StatelessWidget {
         else
           for (var i = 0; i < records.length; i++) ...[
             if (i > 0) const _TimelineConnector(),
-            DailyRecordCard(
-              record: records[i],
-              onTap: onTapRecord == null ? null : () => onTapRecord!(records[i]),
+            AnimatedContainer(
+              key: keyFor?.call(records[i]),
+              duration: const Duration(milliseconds: 200),
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadius.radiusLg),
+                border: Border.all(
+                  color: records[i] == focused
+                      ? AppColors.accentsBrand
+                      : Colors.transparent,
+                  width: 1.5,
+                ),
+              ),
+              child: DailyRecordCard(
+                record: records[i],
+                onTap: onTapRecord == null
+                    ? null
+                    : () => onTapRecord!(records[i]),
+              ),
             ),
           ],
       ],

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -60,9 +61,14 @@ class HomeScreen extends StatefulWidget {
     this.onRecordsChanged,
     this.foodAnalysisRepository,
     this.loadDailyCard,
+    this.today,
   });
 
   final HomeData data;
+
+  /// 실제 오늘 날짜. 지난 날짜를 보고 있을 때도 달력(가로·월)이 오늘까지 보이도록
+  /// (없으면 [HomeData.date] 를 오늘로 봄)
+  final DateTime? today;
 
   /// 새로고침 버튼 (센서 데이터 다시 불러오기)
   final Future<void> Function()? onRefresh;
@@ -138,6 +144,36 @@ class _HomeScreenState extends State<HomeScreen> {
   /// 마이페이지 내 정보 (탭을 오가도 수정한 값 유지)
   final MyPageRepository _myPageRepository = MyPageRepository();
 
+  /// 오늘의 기록 카드 키 (그래프 아이콘 탭 → 해당 카드로 스크롤)
+  final Map<DailyRecord, GlobalKey> _recordKeys = {};
+  DailyRecord? _focusedRecord;
+  Timer? _focusTimer;
+
+  @override
+  void dispose() {
+    _focusTimer?.cancel();
+    super.dispose();
+  }
+
+  GlobalKey _keyFor(DailyRecord record) =>
+      _recordKeys.putIfAbsent(record, GlobalKey.new);
+
+  /// MO-HOME-010 13번: 마커 탭 → '오늘의 기록'에서 해당 항목 위치로 이동(스크롤·포커스)
+  void _focusRecord(DailyRecord record) {
+    final target = _recordKeys[record]?.currentContext;
+    if (target == null) return;
+    Scrollable.ensureVisible(
+      target,
+      duration: const Duration(milliseconds: 300),
+      alignment: 0.3,
+    );
+    _focusTimer?.cancel();
+    setState(() => _focusedRecord = record);
+    _focusTimer = Timer(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _focusedRecord = null);
+    });
+  }
+
   HomeData get _data => (_connectedData ?? widget.data).withAddedRecords(
     _addedRecords,
     removed: _removedRecords,
@@ -187,21 +223,26 @@ class _HomeScreenState extends State<HomeScreen> {
     final data = _data;
     final picked = await showMonthCalendarSheet(
       context,
-      today: data.date,
+      today: widget.today ?? data.date,
       // 홈에서 보고 있는 날짜 (달력은 이 날짜가 있는 달부터 보여줌)
       selected: data.date,
       scores: data.calendarScores,
     );
     if (picked == null || !mounted) return;
+    _selectDate(picked);
+  }
 
+  /// 달력(가로·월)에서 날짜를 골랐을 때
+  void _selectDate(DateTime picked) {
     if (widget.onSelectDate != null) {
       widget.onSelectDate!(picked);
-    } else if (!DateUtils.isSameDay(picked, data.date)) {
+    } else if (!DateUtils.isSameDay(picked, _data.date)) {
       _notReady('${picked.month}월 ${picked.day}일 기록 보기');
     }
   }
 
-  Future<void> _openAddMenu() async {
+  /// [at]: 그래프 말풍선 '+' 로 열었을 때 그 시각 (기록 화면의 날짜·시간 기본값)
+  Future<void> _openAddMenu({DateTime? at}) async {
     final fabBox = _fabKey.currentContext?.findRenderObject() as RenderBox?;
     final overlayBox =
         Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
@@ -217,33 +258,39 @@ class _HomeScreenState extends State<HomeScreen> {
     if (widget.onAddRecord != null) {
       widget.onAddRecord!(type);
     } else if (type == AddRecordType.food && widget.mealRepository != null) {
-      await _openMealRecord(widget.mealRepository!);
+      await _openMealRecord(widget.mealRepository!, at: at);
     } else if (type == AddRecordType.weight &&
         widget.weightRepository != null) {
-      await _openWeightRecord(widget.weightRepository!);
+      await _openWeightRecord(widget.weightRepository!, at: at);
     } else if (type == AddRecordType.medicine &&
         widget.drugRepository != null) {
-      await _openDrugRecord(widget.drugRepository!);
+      await _openDrugRecord(widget.drugRepository!, at: at);
     } else if (type == AddRecordType.exercise &&
         widget.exerciseRepository != null) {
-      await _openExerciseRecord(widget.exerciseRepository!);
+      await _openExerciseRecord(widget.exerciseRepository!, at: at);
     } else if (type == AddRecordType.insulin &&
         widget.insulinRepository != null) {
-      await _openInsulinRecord(widget.insulinRepository!);
+      await _openInsulinRecord(widget.insulinRepository!, at: at);
     } else if (type == AddRecordType.glucose &&
         widget.glucoseRepository != null) {
-      await _openGlucoseRecord(widget.glucoseRepository!);
+      await _openGlucoseRecord(widget.glucoseRepository!, at: at);
     } else if (type == AddRecordType.memo && widget.memoRepository != null) {
-      await _openMemoRecord(widget.memoRepository!);
+      await _openMemoRecord(widget.memoRepository!, at: at);
     } else {
       _notReady('${type.label} 기록');
     }
   }
 
-  Future<void> _openMealRecord(MealFoodRepository repository) async {
+  Future<void> _openMealRecord(
+    MealFoodRepository repository, {
+    DateTime? at,
+  }) async {
     final record = await Navigator.of(context).push<MealRecord>(
       MaterialPageRoute(
-        builder: (_) => MealRecordScreen(repository: repository),
+        builder: (_) => MealRecordScreen(
+          repository: repository,
+          clock: at == null ? DateTime.now : () => at,
+        ),
       ),
     );
     if (record == null || record.entries.isEmpty || !mounted) return;
@@ -517,12 +564,13 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openWeightRecord(
     WeightRepository repository, {
     DailyRecord? existing,
+    DateTime? at,
   }) async {
     final result = await Navigator.of(context).push<WeightRecordResult>(
       MaterialPageRoute(
         builder: (_) => WeightRecordScreen(
           repository: repository,
-          today: _data.date,
+          today: at ?? _data.date,
           record: existing == null
               ? null
               : WeightRecord(date: existing.time, kg: existing.weightKg!),
@@ -574,11 +622,16 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openDrugRecord(
     DrugRepository repository, {
     DailyRecord? existing,
+    DateTime? at,
   }) async {
     final result = await Navigator.of(context).push<DrugRecordResult>(
       MaterialPageRoute(
         builder: (_) =>
-            DrugRecordScreen(repository: repository, record: existing?.drug),
+            DrugRecordScreen(
+              repository: repository,
+              record: existing?.drug,
+              now: at,
+            ),
       ),
     );
     if (result == null || !mounted) return;
@@ -609,12 +662,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openInsulinRecord(
     InsulinRepository repository, {
     DailyRecord? existing,
+    DateTime? at,
   }) async {
     final result = await Navigator.of(context).push<InsulinRecordResult>(
       MaterialPageRoute(
         builder: (_) => InsulinRecordScreen(
           repository: repository,
           record: existing?.insulinRecord,
+          now: at,
         ),
       ),
     );
@@ -638,12 +693,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openGlucoseRecord(
     GlucoseRecordRepository repository, {
     DailyRecord? existing,
+    DateTime? at,
   }) async {
     final result = await Navigator.of(context).push<GlucoseRecordResult>(
       MaterialPageRoute(
         builder: (_) => GlucoseRecordScreen(
           repository: repository,
-          today: _data.date,
+          today: at ?? _data.date,
+          now: at,
           record: existing?.glucose,
         ),
       ),
@@ -675,6 +732,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openMemoRecord(
     MemoRepository repository, {
     DailyRecord? existing,
+    DateTime? at,
   }) async {
     final data = _data;
     final now = DateTime.now();
@@ -683,8 +741,8 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => MemoRecordScreen(
           repository: repository,
           record: existing?.memo,
-          // 홈에서 보고 있는 날짜 + 현재 시각으로 진입
-          now: DateTime(
+          // 그래프 '+' 시각, 없으면 홈에서 보고 있는 날짜 + 현재 시각으로 진입
+          now: at ?? DateTime(
             data.date.year,
             data.date.month,
             data.date.day,
@@ -717,6 +775,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openExerciseRecord(
     ExerciseRepository repository, {
     DailyRecord? existing,
+    DateTime? at,
   }) async {
     final original = existing == null
         ? null
@@ -728,8 +787,8 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => ExerciseRecordScreen(
           repository: repository,
           record: original,
-          // 홈에서 보고 있는 날짜 + 현재 시각으로 진입
-          now: DateTime(
+          // 그래프 '+' 시각, 없으면 홈에서 보고 있는 날짜 + 현재 시각으로 진입
+          now: at ?? DateTime(
             data.date.year,
             data.date.month,
             data.date.day,
@@ -959,9 +1018,11 @@ class _HomeScreenState extends State<HomeScreen> {
                         right: 17,
                         top: topInset + _calendarTop,
                         child: WeekCalendarCard(
-                          today: data.date,
+                          selected: data.date,
+                          today: widget.today ?? data.date,
                           scores: data.calendarScores,
                           onTapAll: _openCalendar,
+                          onSelect: _selectDate,
                         ),
                       ),
                     ],
@@ -991,6 +1052,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         targetMin: data.rangeMin,
                         targetMax: data.rangeMax,
                         now: data.date,
+                        onTapRecord: _focusRecord,
+                        onAddRecordAt: (time) => _openAddMenu(at: time),
                         onInteractionChanged: (active) {
                           if (_chartActive != active) {
                             setState(() => _chartActive = active);
@@ -1004,6 +1067,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         records: data.records,
                         onTapDailyCard: _openDailyCard,
                         onTapRecord: _onTapRecord,
+                        keyFor: _keyFor,
+                        focused: _focusedRecord,
                       ),
                     ],
                   ),

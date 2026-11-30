@@ -143,7 +143,8 @@ void main() {
   });
   testWidgets('Figma 박스와 배경 없는 체크 및 행 hover', (tester) async {
     await mount(tester);
-    expect(find.byType(AppChevronLeft), findsOneWidget);
+    // 첫 화면이라 돌아갈 곳이 없어서 뒤로가기 없음
+    expect(find.byType(AppChevronLeft), findsNothing);
     final boxes = find.byType(AppCheckbox);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer(location: Offset.zero);
